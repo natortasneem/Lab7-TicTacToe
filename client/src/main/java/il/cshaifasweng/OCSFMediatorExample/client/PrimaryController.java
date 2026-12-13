@@ -22,8 +22,11 @@ public class PrimaryController {
 
 	private final Button connectButton = new Button("Connect");
 
-	private final Label statusLabel = new Label("Connect to start playing");
-	private final Label playerLabel = new Label("Not connected");
+	private final Label statusLabel =
+			new Label("Connect to start playing");
+
+	private final Label playerLabel =
+			new Label("Not connected");
 
 	private final Button[][] cells = new Button[3][3];
 
@@ -145,45 +148,76 @@ public class PrimaryController {
 		return root;
 	}
 
+	// Connection runs in a background thread
 	private void connect() {
+
+		String host = hostField.getText().trim();
+
+		final int port;
 
 		try {
 
-			String host = hostField.getText().trim();
-
-			int port = Integer.parseInt(
+			port = Integer.parseInt(
 					portField.getText().trim()
-			);
-
-			if (host.isEmpty() || port < 1 || port > 65535) {
-				statusLabel.setText("Invalid host or port.");
-				return;
-			}
-
-			client = SimpleClient.getClient(host, port);
-
-			client.openConnection();
-
-			connectButton.setDisable(true);
-			hostField.setDisable(true);
-			portField.setDisable(true);
-
-			playerLabel.setText("Connected");
-
-			statusLabel.setText(
-					"Waiting for another player..."
 			);
 
 		} catch (NumberFormatException e) {
 
 			statusLabel.setText("Invalid port number.");
-
-		} catch (IOException e) {
-
-			statusLabel.setText(
-					"Connection failed. Check host and port."
-			);
+			return;
 		}
+
+		if (host.isEmpty() || port < 1 || port > 65535) {
+
+			statusLabel.setText("Invalid host or port.");
+			return;
+		}
+
+		client = SimpleClient.getClient(host, port);
+
+		SimpleClient connectingClient = client;
+
+		connectButton.setDisable(true);
+		hostField.setDisable(true);
+		portField.setDisable(true);
+
+		statusLabel.setText("Connecting to server...");
+
+		Thread connectionThread = new Thread(() -> {
+
+			try {
+
+				connectingClient.openConnection();
+
+				Platform.runLater(() -> {
+
+					playerLabel.setText("Connected");
+
+					statusLabel.setText(
+							"Waiting for another player..."
+					);
+
+				});
+
+			} catch (IOException e) {
+
+				Platform.runLater(() -> {
+
+					statusLabel.setText(
+							"Connection failed: " + e.getMessage()
+					);
+
+					connectButton.setDisable(false);
+					hostField.setDisable(false);
+					portField.setDisable(false);
+
+				});
+			}
+
+		}, "Server-Connection-Thread");
+
+		connectionThread.setDaemon(true);
+		connectionThread.start();
 	}
 
 	private void makeMove(int row, int col) {
@@ -202,6 +236,7 @@ public class PrimaryController {
 		} catch (IOException e) {
 
 			statusLabel.setText("Failed to send move.");
+
 			myTurn = true;
 			refreshButtons();
 		}
@@ -278,14 +313,16 @@ public class PrimaryController {
 
 				statusLabel.setText(message.getStatus());
 
-				if (message.getStatus().contains("Waiting")
-						|| message.getStatus().contains("full")) {
+				if (message.getStatus() != null &&
+						(message.getStatus().contains("Waiting")
+								|| message.getStatus().contains("full"))) {
 
 					myTurn = false;
 					disableBoard();
 				}
 
-				if (message.getStatus().contains("disconnected")) {
+				if (message.getStatus() != null &&
+						message.getStatus().contains("disconnected")) {
 
 					playerLabel.setText("Waiting for opponent");
 					clearBoard();
